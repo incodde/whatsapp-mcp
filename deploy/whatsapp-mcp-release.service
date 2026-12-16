@@ -1,0 +1,14 @@
+[Unit]
+Description=Validate and deploy stable WhatsApp MCP releases
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/whatsapp-mcp
+Environment=MCP_PROJECT=whatsapp-mcp
+StateDirectory=whatsapp-mcp-release
+StateDirectoryMode=0700
+UMask=0077
+ExecStart=/usr/bin/python3 -I /usr/local/lib/whatsapp-mcp-release/release.py
+TimeoutStartSec=10min
