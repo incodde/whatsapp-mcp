@@ -29,6 +29,8 @@ Run commands marked **Computer** in a Linux or macOS terminal or Windows PowerSh
 ssh ubuntu@mcp.example.com
 ```
 
+Use the default branch for this guide. The original v1.0.0 archive predates the setup assistant.
+
 **Server** — install Docker, Docker Compose, Caddy and the supporting tools. If you already run Docker or another web server, keep your current installation and adapt the proxy configuration in step 4.
 
 ```sh

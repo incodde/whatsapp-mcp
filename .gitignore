@@ -1,3 +1,4 @@
+# Local credentials and overrides
 .env
 .env.*
 !.env.example
@@ -5,15 +6,18 @@
 *.pem
 *.key
 *.crt
+# Private message stores, logs and backups
 *.sqlite*
 *.db*
 *.log
 *.bak
 *.tar*
 *.zip
+# Python environments
 __pycache__/
 *.py[cod]
 .venv/
+# Linked devices, private history and local proxy settings
 data/
 .sessions/
 .media/
