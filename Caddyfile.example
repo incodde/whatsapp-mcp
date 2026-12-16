@@ -1,0 +1,10 @@
+mcp.example.com {
+    tls {
+        issuer acme {
+            disable_http_challenge
+        }
+    }
+    respond /waha/* 404
+    respond /health 404
+    reverse_proxy 127.0.0.1:8080
+}
