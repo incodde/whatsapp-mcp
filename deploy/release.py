@@ -75,13 +75,13 @@ def verify(code, tests):
     with tempfile.TemporaryDirectory() as name:
         work = Path(name)
         write(work / "app.py", code, 0o644)
-        write(work / "test_cakeme.py", tests, 0o644)
+        write(work / "test_bridge.py", tests, 0o644)
         work.chmod(0o755)
         subprocess.run(["docker", "run", "--rm", "--pull=never", "--network=none",
                         "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges",
                         "--memory=160m", "--pids-limit=40", "--cpus=0.5", "--user=65534:65534",
                         "-v", name + ":/src:ro", "-w", "/src", IMAGE, "timeout", "45",
-                        "python", "-B", "-m", "unittest", "-v", "test_cakeme"],
+                        "python", "-B", "-m", "unittest", "-v", "test_bridge"],
                        timeout=65, check=True)
 
 
@@ -158,7 +158,16 @@ def main():
     if rejected.exists() and json.loads(rejected.read_bytes()) == info:
         print("Skipping previously rejected release", tag)
         return
-    tests = fetch("test_cakeme.py", sha)
+    test_file = "test_bridge.py"
+    if tag == "v1.0.0":
+        # The first release used a different filename for its bridge tests.
+        names = [entry["name"] for entry in api("/contents?ref=" + sha)
+                 if re.fullmatch(r"test_[a-z]+[.]py", entry["name"])
+                 and entry["name"] != "test_release.py"]
+        if len(names) != 1:
+            raise ValueError("ambiguous legacy test file")
+        test_file = names[0]
+    tests = fetch(test_file, sha)
     verify(code, tests)
     latest = api("/releases/latest")
     if latest["id"] != release["id"] or latest["tag_name"] != tag or revision(tag) != sha:

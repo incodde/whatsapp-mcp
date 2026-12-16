@@ -9,7 +9,7 @@ GROUP = "10001-10002@g.us"
 PERSON = "10003@c.us"
 
 
-class CakeMeTests(unittest.TestCase):
+class BridgeTests(unittest.TestCase):
     def setUp(self):
         flags = patch.multiple(app, ALL_CHATS=True, ALLOWED=["*"], SEND_CHATS=["*"],
                                SEND_ENABLED=True, SEND_NEW_CHATS=False,

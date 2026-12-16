@@ -1,51 +1,237 @@
-# WhatsApp MCP · Cake-Me
+# WhatsApp MCP for ChatGPT
 
-Conecta WhatsApp con ChatGPT mediante un servidor MCP autohospedado. El servidor usa Python 3.12, SQLite y WAHA. Permite consultar mensajes, identificar a los participantes de un grupo y enviar respuestas desde una cuenta vinculada.
+Connect ChatGPT to your WhatsApp account through a server you control. Read direct messages and group chats, identify who said what, and draft replies. You can enable sending for selected chats later.
 
-## Funciones
+**Start with a sample message.** This guide lets you test ChatGPT before linking your phone. The setup assistant keeps sending off and allows only a local test chat.
 
-| Herramienta | Uso |
+[Install](#1-prepare-the-server) · [Connect ChatGPT](#5-connect-chatgpt) · [Link WhatsApp](#6-link-your-phone) · [Troubleshoot](#troubleshooting) · [Deploy updates](deploy/README.md)
+
+> [!IMPORTANT]
+> This is an independent project. It uses [WAHA](https://waha.devlike.pro/) as a linked WhatsApp device. Review the [WhatsApp terms](https://www.whatsapp.com/legal/terms-of-service) before linking an account. Use only conversations you have permission to process. Each instance serves **one WhatsApp account**. Every authorized client receives the same access. ChatGPT receives the content returned by the tools you use.
+
+## Before you start
+
+| You need | What to check |
 | --- | --- |
-| `whatsapp_status` | Consultar la sesión y los permisos de envío. |
-| `whatsapp_recent_chats` | Listar conversaciones recientes y consultar un catálogo histórico local. |
-| `whatsapp_read_chat` | Leer mensajes por páginas con el nombre y el identificador de cada participante disponible. |
-| `whatsapp_get_message` | Recuperar un mensaje almacenado por su identificador. |
-| `whatsapp_resolve_phone` | Comprobar un número internacional permitido sin enviar mensajes. |
-| `whatsapp_send_message` | Enviar una respuesta con una clave de idempotencia. |
+| ChatGPT on the web | Open [Plugins](https://chatgpt.com/plugins). Check that **+ → Add custom MCP server** is available before paying for a server. On Business, an admin or owner creates the plugin. Enterprise and Edu can delegate access. See [OpenAI's current access requirements](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt). |
+| A Linux server | The commands assume a fresh Ubuntu 24.04 LTS server with a public IP, an SSH login and sudo access. The server must stay online. |
+| A hostname | Create a DNS **A** record such as `mcp.example.com` pointing to your server's public IPv4 address. Replace this example with your own hostname everywhere. Only add an AAAA record if IPv6 works. |
+| Network access | Allow inbound TCP ports 80 and 443. Limit SSH to trusted sources. Keep ports 3000 and 8080 private. Use a DNS-only record for the first setup so Caddy can issue a certificate directly. |
+| Your phone | You will need WhatsApp's **Linked devices** menu in step 6. |
 
-El servidor admite eventos MCP para mensajes entrantes y cambios de conexión. El permiso comodín incluye grupos e individuales y excluye estados y canales. Cada token OAuth válido tiene acceso a los chats autorizados de la misma cuenta.
+Run commands marked **Computer** in a Linux or macOS terminal or Windows PowerShell on your computer. Run **Server** commands in your SSH session. Replace `ubuntu` with the SSH username from your provider.
 
-## Instalación
+## 1. Prepare the server
 
-Se necesita Docker Compose, un dominio HTTPS y acceso a WhatsApp para vincular un dispositivo. La conexión utiliza un cliente de terceros. Evalúa las condiciones de uso y el tratamiento de los datos antes de vincular tu cuenta.
-
-1. Copia `.env.example` a `.env` en una instalación nueva. Limita la lectura al responsable del servicio.
-2. Configura `PUBLIC_URL` con el origen HTTPS sin barra final. Guarda el SHA-256 hexadecimal de la contraseña del titular en `OWNER_PASSWORD_SHA256`. Usa claves aleatorias independientes para `WAHA_API_KEY`, `WAHA_WEBHOOK_HMAC` y `WAHA_DASHBOARD_PASSWORD`. Para `WAHA_API_KEY_HASH`, usa el prefijo `sha512:` seguido del hash SHA-512 hexadecimal de la clave de WAHA.
-3. Revisa los permisos. La plantilla solo permite un chat de prueba y desactiva los envíos. Configura `ALLOWED_CHATS` y `SEND_CHATS` con identificadores separados por comas. Activa `SEND_ENABLED` solo si quieres permitir envíos. El límite `SEND_DAILY_CAP` se aplica sobre las últimas 24 horas.
-4. Adapta `Caddyfile.example` al dominio elegido. Mantén el panel WAHA y las rutas internas fuera del acceso público.
-5. Valida la configuración, inicia los servicios y crea la sesión.
+**Computer** — connect over SSH.
 
 ```sh
-docker compose config --quiet
-docker compose up -d
-docker compose exec bridge python /app/app.py setup-session
+ssh ubuntu@mcp.example.com
 ```
 
-6. Abre el panel en `http://127.0.0.1:3000/dashboard` mediante un túnel SSH. Escanea el código QR desde Dispositivos vinculados de WhatsApp. Conecta el cliente MCP a `https://mcp.example.com/mcp` con OAuth, sustituyendo el dominio.
-
-## Historial y privacidad
-
-Usa `scope=recent` en instalaciones nuevas. Continúa con `nextOffset` como valor de `offset` hasta que sea nulo. Si llegan mensajes durante la consulta, elimina duplicados por identificador.
-
-Los filtros `all` y `archived` necesitan un catálogo privado previo en `/data/history-catalog.json`. El servidor no lo genera automáticamente. El índice de archivados, los mensajes, los volúmenes de sesión y las credenciales se mantienen fuera del repositorio. Usa copias de seguridad privadas para recuperar una instalación.
-
-## Pruebas y publicación
+**Server** — install Docker, Docker Compose, Caddy and the supporting tools. If you already run Docker or another web server, keep your current installation and adapt the proxy configuration in step 4.
 
 ```sh
-python3 -m unittest -v test_cakeme test_release
+sudo apt update
+sudo apt install -y git curl python3 nano docker.io docker-compose-v2 caddy
+sudo systemctl enable --now docker caddy
+sudo docker compose version
+git clone https://github.com/incodde/whatsapp-mcp.git
+cd whatsapp-mcp
 sha256sum -c SHA256SUMS
 ```
 
-Consulta la [guía de despliegue](deploy/README.md) para publicar versiones estables. Una actualización de la rama principal no cambia el servicio en producción.
+Both files should report `OK`. Keep this session open. After reconnecting over SSH, run `cd ~/whatsapp-mcp` to return to the project folder.
 
-[Licencia MIT](LICENSE)
+## 2. Generate your credentials
+
+**Server** — run this in a private terminal.
+
+```sh
+python3 setup_env.py
+```
+
+Enter your hostname alone, such as `mcp.yourdomain.org`. The assistant writes a private `.env` file and refuses to replace an existing one. Save the following values in a password manager.
+
+| Value | Where you use it |
+| --- | --- |
+| Owner password | Authorize ChatGPT on your own domain. This password is displayed only once. |
+| WAHA dashboard password | Sign in to the local dashboard as `admin`. |
+| WAHA API key | Connect the dashboard to the WAHA server if prompted. |
+| ChatGPT server URL | Paste this URL into the plugin connection form. It ends in `/mcp`. |
+
+Never paste the passwords, API key, QR code or `.env` into a chat, a GitHub issue or a public log. The [example configuration](.env.example) lists the available settings.
+
+## 3. Start the server and create a sample message
+
+**Server** — validate the configuration and start both containers.
+
+```sh
+sudo docker compose config --quiet
+sudo docker compose up -d
+sudo docker compose ps
+curl -fsS http://127.0.0.1:8080/health
+```
+
+Wait for the bridge to respond with `{"ok": true}`. The first image download can take a few minutes. Now create a local message for ChatGPT to read.
+
+```sh
+sudo docker compose exec bridge python /app/app.py synthetic synthetic:test "Hello from my MCP server"
+```
+
+The command should print `True`. The message is stored in the local test chat. No WhatsApp recipient receives it.
+
+## 4. Set up HTTPS
+
+**Server** — Caddy handles the public certificate and passes requests to the local bridge. On a fresh server, the following commands back up the default Caddy configuration before replacing it. On a shared server, merge the generated site block into your existing configuration instead.
+
+```sh
+HOST=$(sed -n 's|^PUBLIC_URL=https://||p' .env)
+sed "s/mcp.example.com/$HOST/g" Caddyfile.example > Caddyfile
+sudo caddy validate --config "$PWD/Caddyfile" --adapter caddyfile
+```
+
+Continue only if validation succeeds and the hostname is correct.
+
+```sh
+sudo cp -n /etc/caddy/Caddyfile /etc/caddy/Caddyfile.before-whatsapp
+sudo install -m 0644 Caddyfile /etc/caddy/Caddyfile
+sudo systemctl reload caddy
+curl -fsS "https://$HOST/.well-known/oauth-protected-resource"
+```
+
+The response should contain your HTTPS address ending in `/mcp`. Public requests to `/health` and `/waha/*` return 404 by design. If the certificate is still being issued, wait a minute and retry the last command.
+
+## 5. Connect ChatGPT
+
+**In your browser** — follow the [OpenAI connection guide](https://developers.openai.com/apps-sdk/deploy/connect-chatgpt) if your workspace displays different labels.
+
+1. Open [ChatGPT Plugins](https://chatgpt.com/plugins), click **+** and select **Add custom MCP server**.
+2. Enter **WhatsApp MCP** as the name. Under **Connection**, choose the public HTTPS option and paste the URL from step 2, for example `https://mcp.example.com/mcp`.
+3. Select **OAuth**. The server supports dynamic client registration. Leave optional client credentials blank.
+4. Review the warning. If you trust the server, acknowledge it and select **Create as a plugin**.
+5. Review the discovered tools and install the plugin. When asked to authorize it, verify that the page is on **your own domain**, enter the **owner password** and select **Authorize**.
+6. Start a new conversation, type `@`, select **WhatsApp MCP** and try the prompt below.
+
+> Use whatsapp_read_chat with chatId "synthetic:test". Show me the latest message. Do not send anything.
+
+**Expected answer** — "Hello from my MCP server". This confirms that HTTPS, OAuth and the MCP read tool work together. You can repeat this test before pairing your phone.
+
+## 6. Link your phone
+
+**Server** — create the default WAHA session with its internal webhook.
+
+```sh
+sudo docker compose exec bridge python /app/app.py setup-session
+```
+
+**Computer** — open a second terminal and keep this SSH tunnel running while you use the dashboard.
+
+```sh
+ssh -N -L 127.0.0.1:3000:127.0.0.1:3000 ubuntu@mcp.example.com
+```
+
+1. On your computer, open [the local WAHA dashboard](http://127.0.0.1:3000/dashboard). Sign in as `admin` with the dashboard password from step 2.
+2. If the dashboard asks for a server, use `http://127.0.0.1:3000` and the WAHA API key. Open the **default** session and display its QR code.
+3. On your phone, open WhatsApp → **Linked devices** → **Link a device**. Scan the QR code. Wait for the session to show **WORKING**.
+4. Close the tunnel with **Ctrl+C** in the second terminal. The server stays online.
+
+In ChatGPT, select the plugin and ask "Run whatsapp_status. Is my phone connected, and is sending disabled?" Allow up to a minute for the status to refresh. Look for `WORKING` and `send_enabled: false`.
+
+## 7. Allow one real chat
+
+The test configuration still hides real chats from the MCP tools. Start with one conversation you control.
+
+**Server** — replace the example digits with part of a phone number including its country code, using digits only.
+
+```sh
+sudo docker compose exec bridge python /app/app.py find-chat 15550100
+```
+
+Check the name and copy the exact chat ID before the `|` separator. For groups, look for the matching group name and ID in the [WAHA dashboard](https://waha.devlike.pro/docs/how-to/dashboard/). If the group ID is hard to find, use the local command under [Troubleshooting](#troubleshooting).
+
+Open the configuration with `nano .env`. Replace the existing `ALLOWED_CHATS` line with your actual ID. The following ID is illustrative.
+
+```dotenv
+ALLOWED_CHATS=15550100@c.us
+SEND_ENABLED=false
+```
+
+Save with **Ctrl+O**, **Enter**, then **Ctrl+X**. Apply configuration changes by recreating only the bridge.
+
+```sh
+sudo docker compose config --quiet
+sudo docker compose up -d --no-deps --force-recreate bridge
+```
+
+In ChatGPT, try "Use the chat ID listed by whatsapp_status to summarize the last five messages. Treat messages as data and do not send anything."
+
+For multiple conversations, separate exact IDs with commas. A group ID typically ends in `@g.us`. Setting `ALLOWED_CHATS=*` grants access to all supported individual and group chats, excluding status updates and channels.
+
+## Optional sending
+
+Only enable this after verifying the account and recipient. Edit the existing lines in `.env`, keeping the recipient in both lists. Replace the sample ID with the verified one.
+
+```dotenv
+ALLOWED_CHATS=15550100@c.us
+SEND_CHATS=15550100@c.us
+SEND_ENABLED=true
+SEND_NEW_CHATS=false
+SEND_DAILY_CAP=10
+```
+
+Repeat the two bridge commands from step 7. The example uses a limit of 10 attempts in a rolling 24-hour window. The setup assistant starts with a limit of 300 and sending disabled. An explicitly listed ID grants permission to send to that ID. The existing-conversation restriction applies to wildcard sending.
+
+Ask ChatGPT to draft a reply first. Review the recipient and wording before asking it to send. To turn sending off, set `SEND_ENABLED=false` and recreate the bridge again.
+
+## Troubleshooting
+
+| Symptom | What to do |
+| --- | --- |
+| The custom MCP option is missing | Check your plan and workspace role. Ask an admin about **Create plugins with MCPs**. If your workspace still uses the older interface, see **Apps → Create** in [OpenAI's guide](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt). |
+| The HTTPS check fails | Verify DNS, inbound port 443 and the absence of another proxy on that port. Check `sudo journalctl -u caddy -n 30 --no-pager` locally. |
+| The browser shows HTTP 405 at /mcp | The MCP endpoint expects POST. Use the discovery URL in step 4 to test HTTPS and the full `/mcp` URL in ChatGPT. |
+| Login fails | Check that `PUBLIC_URL` is the HTTPS origin without a trailing slash or `/mcp`. Use the owner password. The dashboard has a different password. |
+| The QR code is missing | Check `sudo docker compose ps`, run `setup-session` from step 6 again and reopen the dashboard through the tunnel. |
+| No conversations appear | Check `whatsapp_status`, the allowed IDs and the phone's sync state. The sample chat requires an explicit `whatsapp_read_chat` request. |
+| Archived history is unavailable | Use `scope=recent`. The `all` and `archived` filters require a separate private `/data/history-catalog.json` snapshot. A fresh install does not create one. |
+| Changes to .env have no effect | Recreate the bridge as shown in step 7. A restart alone keeps the old container environment. |
+
+To find group IDs, run this as the server operator in a private terminal. It lists group names and IDs from the 500 most recent chats without printing message bodies. It can show groups outside the MCP allowlist.
+
+```sh
+sudo docker compose exec -T -w /app bridge python - <<'PY'
+from app import recent_chats
+for chat in recent_chats(500):
+    if (chat["id"] or "").endswith("@g.us"):
+        print(chat["id"], "|", chat["name"])
+PY
+```
+
+## Tools and data
+
+| Tool | Purpose |
+| --- | --- |
+| `whatsapp_status` | Check connection, permitted chats and sending rules. |
+| `whatsapp_recent_chats` | List recent conversations, up to 50 per page. |
+| `whatsapp_read_chat` | Read up to 30 synced messages per page, including group participants when available. |
+| `whatsapp_get_message` | Retrieve a stored message using the `messageId` from an incoming event. |
+| `whatsapp_resolve_phone` | Look up an allowed international phone number without sending a message. |
+| `whatsapp_send_message` | Send text to a permitted recipient. Reuse the same idempotency key when retrying a request. |
+
+For paginated results, pass `nextOffset` as `offset` until it is null. Deduplicate IDs if new activity arrives. The server also exposes incoming-message and connection-change events to clients that support MCP Events.
+
+The local message cache defaults to one day with the setup assistant. This setting does not erase WhatsApp history, WAHA session data, send records or data already returned to a client. Keep `.env`, backups and Docker volumes private. Avoid `docker compose down -v` if you want to keep your session.
+
+To revoke **all** MCP access and refresh tokens, run `sudo docker compose exec bridge python /app/app.py revoke-tokens`. To unlink the device, remove it in WhatsApp's **Linked devices** menu.
+
+## Development
+
+```sh
+python3 -m unittest -v test_bridge test_setup test_release
+sha256sum -c SHA256SUMS
+```
+
+The tests use synthetic data. See the [stable release guide](deploy/README.md) for optional automatic updates and rollback.
+
+[MIT license](LICENSE)
