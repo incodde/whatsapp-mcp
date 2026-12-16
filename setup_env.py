@@ -18,6 +18,7 @@ def make_config(host):
     api_key = secrets.token_hex(32)
     return owner, {
         "PUBLIC_URL": "https://" + host,
+        "OAUTH_CLIENTS": "chatgpt,claude,gemini,gemini-cli",
         "OWNER_NAME": "the owner",
         "OWNER_PASSWORD_SHA256": hashlib.sha256(owner.encode()).hexdigest(),
         "WAHA_API_KEY": api_key,
@@ -56,7 +57,7 @@ def main():
     print("WAHA dashboard username             admin")
     print("WAHA dashboard password             ", values["WAHA_DASHBOARD_PASSWORD"])
     print("WAHA API key                        ", values["WAHA_API_KEY"])
-    print("ChatGPT server URL                  ", values["PUBLIC_URL"] + "/mcp")
+    print("MCP server URL                      ", values["PUBLIC_URL"] + "/mcp")
     print("Sending is disabled. Only synthetic:test is allowed.")
 
 

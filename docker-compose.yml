@@ -8,7 +8,8 @@ services:
     environment:
       - PUBLIC_URL=${PUBLIC_URL:?set PUBLIC_URL to the public https origin}
       - OWNER_NAME=${OWNER_NAME:-the owner}
-      - OAUTH_REDIRECT_PREFIXES=${OAUTH_REDIRECT_PREFIXES:-https://chatgpt.com/}
+      - OAUTH_CLIENTS=${OAUTH_CLIENTS-chatgpt,claude,gemini,gemini-cli}
+      - OAUTH_REDIRECT_URIS=${OAUTH_REDIRECT_URIS:-}
       - DB_PATH=/data/bridge.db
       - WAHA_URL=http://waha:3000
       - SELF_URL=http://bridge:8080
