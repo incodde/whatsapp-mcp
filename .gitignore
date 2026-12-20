@@ -30,3 +30,6 @@ send.*/
 archive-index.json
 history-catalog.json
 Caddyfile
+
+# Incodde local code index
+/graphify-out/
