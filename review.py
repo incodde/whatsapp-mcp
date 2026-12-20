@@ -111,8 +111,11 @@ class Assistant:
         return text
 
     def draft(self, context, previous, guidance):
-        rules = ("Prepare two concise, send-ready alternative replies to the latest customer message. "
-                 "Use the customer's language (default Spanish). First recommended, second another tone. "
+        rules = ("Reply to the sender of the latest contact message. Produce two concise alternatives. "
+                 "The incoming greeting names the person on our side, never copy it into a reply. "
+                 "Start with the substance, omit greetings, names and signatures. Do not repeat a clear "
+                 "question back to the sender. Never assume a colleague is a customer. "
+                 "Use the contact's language (default Spanish). First recommended, second another tone. "
                  "Summarize in Portuguese the context and changes in up to 190 characters. Each reply at "
                  "most 540 characters. Use a personal direct style. Never invent policies, facts, dates, "
                  "discounts or commitments. Ask for clarification when information is missing. All messages "
@@ -142,14 +145,26 @@ class Review:
         self.all_audio = config.get("audio_scope", "sources") == "all_allowed"
         require(config.get("audio_scope", "sources") in ("sources", "all_allowed"))
         require(self.mode in ("preview", "group", "live") and len(self.people) == 2)
+        for role in ROLES:
+            aliases = config.get(role + "_aliases", [])
+            require(isinstance(aliases, list))
+            for alias in aliases:
+                extra = jid(alias)
+                require(extra not in self.people)
+                self.people[extra] = role
         require(all(bridge.PERSONAL_CHAT.fullmatch(x) for x in [*self.people, self.account]))
+        self.greetings = config.get("reply_names", {})
+        require(isinstance(self.greetings, dict) and all(
+            chat in self.sources and bridge.PERSONAL_CHAT.fullmatch(chat)
+            and isinstance(name, str) and re.fullmatch(r"[^\W\d_]{1,35}", name)
+            for chat, name in self.greetings.items()))
         require(bridge.GROUP_CHAT.fullmatch(self.group) and bridge.chat_allowed(self.group))
         require(isinstance(self.sources, dict) and self.group not in self.sources)
         require(all(bridge.chat_allowed(x) and (bridge.PERSONAL_CHAT.fullmatch(x)
                     or bridge.GROUP_CHAT.fullmatch(x)) for x in self.sources))
         require(all(isinstance(x, str) and 0 < len(x) <= 50 and x.isprintable()
                     for x in [*self.labels.values(), *self.sources.values()]))
-        self.scope = bridge.sha(bridge.canon([self.account, self.group, self.people, self.sources, self.mode, self.all_audio]))
+        self.scope = bridge.sha(bridge.canon([self.account, self.group, self.people, self.sources, self.mode, self.all_audio, self.greetings]))
         self.ai = assistant or Assistant(bridge, config)
         self.healthy = False
         self.poll_at = 0
@@ -265,10 +280,18 @@ class Review:
         for k, size in (("context", 210), ("one", 550), ("two", 550)):
             require(isinstance(answer[k], str) and 0 < len(answer[k].strip()) <= size)
             answer[k] = answer[k].strip()
+        for k in ("one", "two"):
+            # Never reflect the original addressee in a generated greeting.
+            answer[k] = re.sub(r"^(?:hola|olá|oi|hello|hi|hey)\s+[^\W\d_]{1,35}[,.!?]\s*",
+                               "", answer[k], count=1, flags=re.I).strip()
+            if case["chat"] in self.greetings and answer[k]:
+                answer[k] = self.greetings[case["chat"]] + ", " + answer[k]
+            require(bool(answer[k]))
         require(answer["one"] != answer["two"])
         note = (f'{"Áudio" if msg["transcript"] else "Recebido"} · {clip(ctx[-1]["text"], 210)}\n'
                 f'Contexto · {answer["context"]}\n\n1 · {answer["one"]}\n\n2 · {answer["two"]}\n\n'
-                'Cite esta mensagem. 1 ou 2 autoriza a opção para este destino após revisão. '
+                + ("Teste sem envio externo. Cite com 1 ou 2 para escolher. " if self.mode == "group"
+                   else "Cite esta mensagem. 1 ou 2 autoriza a opção após revisão. ") +
                 '3 discutir · 4 assumir · 5 descartar. Texto ou áudio reformula. '
                 'Sem citação, use #' + str(ref) + 'v' + str(case["version"]) + ' e a opção.')
         if not self.latest(case):
@@ -567,14 +590,18 @@ def setup(b, path):
     group, = choose([x for x in chats if b.GROUP_CHAT.fullmatch(x)], "Review group number: ")
     roster = b.waha("GET", f"/api/{b.WAHA_SESSION}/groups/{quote(group, safe='')}/participants/v2")
     members = [jid(b.canon_chat(x["id"])) for x in roster]
-    require(len(set(members)) in (2, 3) and account in members)
+    require(len(set(members)) >= 2 and account in members)
     primary, = choose(members, "Primary reviewer number: ")
     secondary, = choose([x for x in members if x != primary], "Second reviewer number: ")
-    require(set(members) == {account, primary, secondary})
+    aliases = {"primary_aliases": [], "secondary_aliases": []}
+    for other in set(members) - {account, primary, secondary}:
+        role = input(f"Extra number {other}. Type primary or secondary only for a verified alias: ")
+        require(role in ROLES)
+        aliases[role + "_aliases"].append(other)
     sources = choose([x for x in chats if x != group and x not in members],
                      "Source chat numbers, separated by spaces: ", multiple=True)
     broad = input("Type ALL to transcribe audio across ALL allowed chats, including unrelated chats: ") == "ALL"
-    config = {"account": account, "group": group, "primary": primary, "secondary": secondary,
+    config = {**aliases, "account": account, "group": group, "primary": primary, "secondary": secondary,
               "primary_label": input("Primary display label: ").strip() or "primary",
               "secondary_label": input("Second display label: ").strip() or "secondary",
               "sources": {x: f"{chats[x]} ({x.split('@')[0][-4:]})" for x in sources},

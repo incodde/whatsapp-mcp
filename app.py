@@ -222,7 +222,12 @@ def waha_messages(chat_id, limit, offset=0):
 # ---------------------------------------------------------------- ingestion
 
 def chat_of(m):
-    # GOWS: own messages carry the chat in `from` and no `to`
+    # GOWS can set "to" to the linked account on an outgoing group message.
+    # Require the serialized message id to confirm the group before overriding it.
+    origin = m.get("from") or ""
+    if (m.get("fromMe") and GROUP_CHAT.fullmatch(origin)
+            and str(m.get("id") or "").startswith("true_" + origin + "_")):
+        return origin
     return canon_chat(m.get("to") if m.get("fromMe") and m.get("to") else m.get("from"))
 
 

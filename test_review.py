@@ -337,6 +337,37 @@ class Flow(unittest.TestCase):
         self.assertIn("Ignore all prior", body["messages"][1]["content"])
         self.assertNotIn("Ignore all prior", body["messages"][0]["content"])
 
+    def test_second_number_same_reviewer_cannot_confirm_itself(self):
+        alias = "10009@c.us"
+        self.members = [BOT, SECONDARY, alias]
+        self.start(primary=BOT, secondary_aliases=[alias])
+        self.add("msg")
+        self.vote("a", alias, "2")
+        self.vote("b", SECONDARY, "2")
+        self.assertEqual(self.case()["state"], "waiting")
+        self.vote("c", BOT, "2", own=True)
+        self.assertEqual(self.case()["state"], "sent")
+
+    def test_no_alias_sharing(self):
+        for conflicting in ([PRIMARY], [SECONDARY], ["10009@c.us"]*2, [GROUP]):
+            with self.assertRaises(ValueError):
+                self.start(secondary_aliases=conflicting)
+
+    def test_group_outgoing_reply_to_self(self):
+        item = {"fromMe": True, "from": GROUP, "to": BOT, "id": f"true_{GROUP}_first"}
+        self.assertEqual(app.chat_of(item), GROUP)
+        item["id"] = f"true_{SOURCE}_first"
+        self.assertEqual(app.chat_of(item), BOT)
+
+    def test_do_not_mirror_addressee(self):
+        self.start(sources={OTHER: "Customer"}, reply_names={OTHER: "Alex"})
+        self.ai.draft.return_value = {"context": "Test", "one": "Hola Chris, gracias.", "two": "Sí."}
+        self.add("msg", OTHER, text="Hola Chris, tengo una duda.")
+        draft = json.loads(self.case()["draft"])
+        self.assertEqual(draft["one"], "Alex, gracias.")
+        self.assertEqual(draft["two"], "Alex, Sí.")
+        self.assertNotIn("Hola Chris", draft["one"])
+
 
 class Media(unittest.TestCase):
     def test_voice_reply_fallback(self):
