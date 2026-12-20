@@ -398,6 +398,23 @@ class Flow(unittest.TestCase):
             self.assertEqual(review.Assistant(app,{}).key,"fake")
 
 
+class DraftPrompt(unittest.TestCase):
+    @patch.dict(os.environ, OPENAI_API_KEY="fake")
+    @patch("review.api")
+    def test_inventory_evidence_rules(self, api):
+        ai = review.Assistant(app, {})
+        safe = {"context": "Availability unknown", "one": "Lo compruebo.", "two": "Te confirmo en cuanto lo revise."}
+        api.return_value = {"choices": [{"message": {"content": json.dumps(safe)}}]}
+        result = ai.draft([{"side": "contact", "text": "¿Tienes tarta?"}], {"one": "No tenemos."}, "")
+        self.assertEqual(result, safe)
+        body = json.loads(api.call_args.args[1])
+        rules = body["messages"][0]["content"]
+        self.assertIn("available OR unavailable", rules)
+        self.assertIn("current reviewer guidance", rules)
+        self.assertIn("previous drafts, which may contain mistakes", rules)
+        self.assertFalse(body["store"])
+
+
 class Media(unittest.TestCase):
     def test_voice_reply_fallback(self):
         data = {"_data": {"Message": {"audioMessage": {"contextInfo": {"stanzaID": "ref"}}}}}
