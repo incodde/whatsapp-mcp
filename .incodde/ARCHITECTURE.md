@@ -3,6 +3,7 @@
 | Entrada | Onde procurar |
 | --- | --- |
 | [app.py](../app.py) | tool_call encaminha solicitações. send e find_sent tratam envio e reconciliação. |
+| [review.py](../review.py) | Fila opcional, áudio, propostas e aprovação. [Configuração](../REVIEW.md) e [testes](../test_review.py). |
 | [setup_env.py](../setup_env.py) | Configuração inicial. |
 | [deploy/release.py](../deploy/release.py) | Validação de versões estáveis e instalação. |
 | [test_bridge.py](../test_bridge.py) | Testes de protocolo e permissões com dados fictícios. |

@@ -2,7 +2,7 @@
 
 Connect WhatsApp to **ChatGPT, Claude, Gemini or another compatible MCP client** through a server you control. Read direct and group messages, identify participants and draft replies. You can enable sending for selected chats later.
 
-[Install](#1-prepare-the-server) · [Connect an assistant](#5-connect-your-assistant) · [Link WhatsApp](#6-link-your-phone) · [Upgrade](#upgrade-an-existing-server) · [Troubleshoot](#troubleshooting)
+[Optional voice transcription and two-person review](REVIEW.md) · [Install](#1-prepare-the-server) · [Connect an assistant](#5-connect-your-assistant) · [Link WhatsApp](#6-link-your-phone) · [Upgrade](#upgrade-an-existing-server) · [Troubleshoot](#troubleshooting)
 
 **Start with a sample message.** You can verify the connection before pairing a phone. The setup assistant keeps sending off and allows only a local test chat.
 

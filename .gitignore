@@ -33,3 +33,7 @@ Caddyfile
 
 # Incodde local code index
 /graphify-out/
+
+# Local-only review configuration
+review.json
+review.*.json

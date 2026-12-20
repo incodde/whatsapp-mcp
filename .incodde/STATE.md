@@ -7,7 +7,9 @@ O guia de instalação fica em [README.md](../README.md). Os testes offline disp
 ## Verificação do produto
 
 ```sh
-python -m unittest test_bridge test_setup test_release
+python -m unittest test_bridge test_setup test_release test_review
 ```
 
 Ao mudar o estado do produto, atualize a referência, o que foi verificado e as pendências ainda relevantes. Separe testes locais, integração e publicação.
+
+Revisão opcional baseada em 0bee75100b. Testes locais com dados sintéticos. Validação real da sessão, dos modelos e da entrega segue pendente. Nenhuma ativação por padrão.

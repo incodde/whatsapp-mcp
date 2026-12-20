@@ -1,0 +1,8 @@
+# Optional overlay. Use only after reading REVIEW.md. Keep the key outside version control.
+services:
+  bridge:
+    environment:
+      - REVIEW_CONFIG=/data/review.json
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+    volumes:
+      - ./review.py:/app/review.py:ro
