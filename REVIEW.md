@@ -69,3 +69,9 @@ While open or waiting, the worker schedules reminders every 15 minutes. Silence 
 Run `python3 -m unittest test_bridge test_setup test_release test_review` and `python3 .incodde/check.py`. The tests use fake contacts, mock WAHA and mock OpenAI responses. They do not measure speech accuracy, model quality or real delivery. A limited group-only smoke test also exercised audio retrieval, transcription and card delivery. End-to-end external dispatch remains untested. Supported audio MIME types are listed in review.py. Unsupported or unavailable files and audio over 24 MB fail closed. No transcoder is included.
 
 References include [WAHA messages](https://waha.devlike.pro/docs/how-to/receive-messages/), [chat history](https://waha.devlike.pro/docs/how-to/chats/), [group participants](https://waha.devlike.pro/docs/how-to/groups/), [OpenAI speech to text](https://developers.openai.com/api/docs/guides/speech-to-text/) and [structured outputs](https://developers.openai.com/api/docs/guides/structured-outputs/).
+
+## Persistent operation
+
+A deployment may mount a read-only API key file and pass its location via OPENAI_API_KEY_FILE instead of placing the key in an environment variable. Keep the existing database volume and set a restart policy for both services. Run a single bridge replica. A periodic history check of the most recent 20 messages per review source supplements webhook delivery. It is not a full historical import.
+
+An optional voice_trials array contains source chat IDs for internal audio-only exercises in an otherwise live setup. Only received audio from those sources enters review, with no unrelated chat history. Images do not supersede these exercises. The dispatch path rejects those chat IDs even after two votes. The service never infers a vote from a transcript. Repeated alerts stop when a case is closed, blocked for discussion, superseded or removed by retention.

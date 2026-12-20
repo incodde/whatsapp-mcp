@@ -84,7 +84,12 @@ def read_file(bridge, media_url):
 class Assistant:
     def __init__(self, bridge, config):
         self.b = bridge
-        self.key = os.environ["OPENAI_API_KEY"]
+        key_file = os.environ.get("OPENAI_API_KEY_FILE")
+        if key_file:
+            with open(key_file, encoding="utf-8") as secret:
+                self.key = secret.read().strip()
+        else:
+            self.key = os.environ["OPENAI_API_KEY"]
         require(self.key)
         self.speech = config.get("speech_model", "gpt-transcribe")
         self.model = config.get("draft_model", "gpt-4.1-mini")
@@ -142,6 +147,8 @@ class Review:
         self.labels = {r: config.get(r + "_label", r) for r in ROLES}
         self.sources = config["sources"]  # chat ID -> private display label
         self.mode = config["mode"]
+        self.voice_trials = set(config.get("voice_trials", []))
+        require(self.voice_trials.issubset(self.sources))
         self.all_audio = config.get("audio_scope", "sources") == "all_allowed"
         require(config.get("audio_scope", "sources") in ("sources", "all_allowed"))
         require(self.mode in ("preview", "group", "live") and len(self.people) == 2)
@@ -164,10 +171,11 @@ class Review:
                     or bridge.GROUP_CHAT.fullmatch(x)) for x in self.sources))
         require(all(isinstance(x, str) and 0 < len(x) <= 50 and x.isprintable()
                     for x in [*self.labels.values(), *self.sources.values()]))
-        self.scope = bridge.sha(bridge.canon([self.account, self.group, self.people, self.sources, self.mode, self.all_audio, self.greetings]))
+        self.scope = bridge.sha(bridge.canon([self.account, self.group, self.people, self.sources, self.mode, self.all_audio, self.greetings, sorted(self.voice_trials)]))
         self.ai = assistant or Assistant(bridge, config)
         self.healthy = False
         self.poll_at = 0
+        self.sync_at = 0
         self.group_ok = False
         c = bridge.db()
         c.executescript(SCHEMA)
@@ -196,7 +204,7 @@ class Review:
         if not self.includes(chat) or int(msg.get("ts") or 0) < self.start:
             return
         audio = str(msg.get("mime") or "").startswith("audio/")
-        if audio or chat in self.sources or chat == self.group:
+        if audio or (chat in self.sources and chat not in self.voice_trials) or chat == self.group:
             c.execute("INSERT OR IGNORE INTO review_jobs(mid,scope) VALUES(?,?)", (msg["id"], self.scope))
 
     def case(self, ref):
@@ -231,6 +239,8 @@ class Review:
                                    "LEFT JOIN message_meta x USING(id) WHERE m.id=?", (mid,)).fetchone()
 
     def context(self, msg):
+        if msg["chat_id"] in self.voice_trials:
+            return [{"side": "contact", "text": clip(msg["transcript"], 1200)}]
         # Only the originating chat is used. Do not mix other tickets or private group history.
         rows = self.b.db().execute(
             "SELECT m.from_me,m.body,m.has_media,x.transcript FROM messages m LEFT JOIN message_meta x USING(id) "
@@ -240,7 +250,18 @@ class Review:
                  "text": clip(r["transcript"] or r["body"] or "[mídia indisponível]", 1200)}
                 for r in reversed(rows)]
 
+    def internal(self, chat):
+        return self.mode != "live" or chat in self.voice_trials
+
     def latest(self, case):
+        if case["chat"] in self.voice_trials:
+            # New images and unrelated texts never hide a trial voice note. No
+            # external delivery is possible for these explicitly selected sources.
+            row = self.b.db().execute(
+                "SELECT m.id FROM messages m JOIN message_meta x USING(id) "
+                "WHERE m.chat_id=? AND m.from_me=0 AND x.mime LIKE 'audio/%' "
+                "ORDER BY m.ts DESC,m.seq DESC LIMIT 1", (case["chat"],)).fetchone()
+            return row and row["id"] == case["source"]
         row = self.b.db().execute("SELECT id FROM messages WHERE chat_id=? ORDER BY ts DESC,seq DESC LIMIT 1",
                                   (case["chat"],)).fetchone()
         return row and row["id"] == case["source"]
@@ -252,7 +273,7 @@ class Review:
         b = self.b
         require(case["chat"] in self.sources and b.chat_allowed(case["chat"]))
         ref, version = case["id"], case["version"]
-        banner = "TESTE · " if self.mode == "group" else ""
+        banner = "TESTE · " if self.internal(case["chat"]) else ""
         text = f'{banner}#{ref}v{version} · {self.sources[case["chat"]]}\n{note}'
         require(len(text) <= 2000)
         if key == "draft" and not self.latest(case):
@@ -290,10 +311,10 @@ class Review:
         require(answer["one"] != answer["two"])
         note = (f'{"Áudio" if msg["transcript"] else "Recebido"} · {clip(ctx[-1]["text"], 210)}\n'
                 f'Contexto · {answer["context"]}\n\n1 · {answer["one"]}\n\n2 · {answer["two"]}\n\n'
-                + ("Teste sem envio externo. Cite com 1 ou 2 para escolher. " if self.mode == "group"
+                + ("Teste sem envio externo. Cite com 1 ou 2 para escolher. " if self.internal(case["chat"])
                    else "Cite esta mensagem. 1 ou 2 autoriza a opção após revisão. ") +
                 '3 discutir · 4 assumir · 5 descartar. Texto ou áudio reformula. '
-                'Sem citação, use #' + str(ref) + 'v' + str(case["version"]) + ' e a opção.')
+                'Use Responder no WhatsApp para vincular seu voto a esta versão.')
         if not self.latest(case):
             b.db().execute("UPDATE review_cases SET state='superseded' WHERE id=?", (ref,))
             return
@@ -305,8 +326,9 @@ class Review:
     def incoming(self, msg):
         b = self.b
         c = b.db()
-        if c.execute("SELECT id FROM messages WHERE chat_id=? ORDER BY ts DESC,seq DESC LIMIT 1",
-                     (msg["chat_id"],)).fetchone()[0] != msg["id"]:
+        if msg["chat_id"] in self.voice_trials and (msg["from_me"] or not msg["transcript"]):
+            return
+        if not self.latest({"chat": msg["chat_id"], "source": msg["id"]}):
             return
         # A newer message invalidates the displayed context, including a manual outgoing reply.
         c.execute("UPDATE review_cases SET state='superseded',due=NULL WHERE scope=? AND chat=? "
@@ -404,7 +426,7 @@ class Review:
         if state == "drafting":
             self.draft(ref, raw)
         elif state == "approved":
-            if self.mode == "live":
+            if not self.internal(case["chat"]):
                 self.dispatch(current)
             else:
                 self.post(current, f"Opção {choice} aprovada em teste. Nada enviado ao contato.", "approved")
@@ -422,8 +444,9 @@ class Review:
         selected = case["choice"]
         draft = json.loads(case["draft"])
         option = draft["one" if selected == 1 else "two"]
+        action = "a escolha sem enviar" if self.internal(case["chat"]) else "o envio"
         return (f'{self.labels[case["actor"]]} escolheu {selected}. Aguardo {self.labels[other]}.\n'
-                f'{selected} · {option}\nCite com {selected} para confirmar o envio, 3 para discutir '
+                f'{selected} · {option}\nCite com {selected} para confirmar {action}, 3 para discutir '
                 'ou escolha a outra opção no rascunho. Texto ou áudio gera nova versão.')
 
     def remind(self):
@@ -447,7 +470,7 @@ class Review:
         b = self.b
         require(self.mode == "live" and case["state"] == "approved" and case["scope"] == self.scope)
         chat, ref = case["chat"], case["id"]
-        require(chat in self.sources and chat != self.group and b.send_allowed(chat))
+        require(not self.internal(chat) and chat in self.sources and chat != self.group and b.send_allowed(chat))
         self.verify()
         votes = b.db().execute("SELECT DISTINCT actor FROM review_history WHERE ref=? AND version=? "
                                "AND (action LIKE 'select:%' OR action LIKE 'approve:%')",
@@ -481,7 +504,11 @@ class Review:
 
     def process(self, msg):
         b = self.b
-        if not msg or not self.includes(msg["chat_id"]) or msg["ts"] < self.start:
+        if not msg or not self.includes(msg["chat_id"]):
+            return
+        # The local operator may explicitly queue a historical trial voice note.
+        # Neither the webhook nor the normal history import queues old messages.
+        if msg["ts"] < self.start and msg["chat_id"] not in self.voice_trials:
             return
         chat = msg["chat_id"]
         audio = (msg["mime"] or "").startswith("audio/")
@@ -499,6 +526,8 @@ class Review:
                 raise
             b.db().execute("UPDATE message_meta SET transcript=? WHERE id=?", (text, msg["id"]))
             msg = self.message(msg["id"])
+        if chat in self.voice_trials and (msg["from_me"] or not audio):
+            return
         if chat not in self.sources and chat != self.group:
             return
         if self.mode != "preview":
@@ -516,6 +545,19 @@ class Review:
         for msg in sorted(rows, key=lambda x: x.get("timestamp") or 0):
             if (msg.get("timestamp") or 0) >= self.start and b.chat_of(msg) == self.group:
                 b.ingest(b.from_waha(msg))
+
+    def sync_sources(self):
+        # Reconcile a missed webhook even if a chat is outside the global recent list.
+        b = self.b
+        for chat in self.sources:
+            if not b.chat_allowed(chat):
+                continue
+            try:
+                for m in sorted(b.waha_messages(chat, 20), key=lambda x: x.get("timestamp") or 0):
+                    if (m.get("timestamp") or 0) >= self.start and b.chat_of(m) == chat:
+                        b.ingest(b.from_waha(m))
+            except Exception as exc:
+                b.log("review history unavailable", type(exc).__name__)
 
     def step(self):
         b = self.b
@@ -557,6 +599,9 @@ class Review:
                     except Exception:
                         self.group_ok = False
                         self.b.log("review group unavailable")
+                if self.b.now() >= self.sync_at:
+                    self.sync_at = self.b.now() + 180
+                    self.sync_sources()
                 worked = self.step()
                 self.remind()
                 self.healthy = True

@@ -3,7 +3,7 @@ import json
 import os
 import sqlite3
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, patch, mock_open
 
 import app
 import review
@@ -367,6 +367,35 @@ class Flow(unittest.TestCase):
         self.assertEqual(draft["one"], "Alex, gracias.")
         self.assertEqual(draft["two"], "Alex, Sí.")
         self.assertNotIn("Hola Chris", draft["one"])
+
+    def test_trial_audio_after_image_never_delivers_even_in_live(self):
+        self.start(voice_trials=[SOURCE])
+        self.add("text")
+        self.add("note", voice=True)
+        self.add("photo", text="image caption")
+        self.assertEqual(self.ai.draft.call_count, 1)
+        self.assertEqual(len(self.ai.draft.call_args.args[0]), 1)
+        self.assertIn("TESTE", self.sent[0][1])
+        self.vote("a", PRIMARY, "2")
+        self.vote("b", SECONDARY, "2")
+        self.assertEqual(self.case()["state"], "approved")
+        self.assertTrue(all(c == GROUP for c, _ in self.sent))
+        with self.assertRaises(ValueError):
+            self.r.dispatch(self.case())
+
+    def test_catchup_no_replay_after_restart(self):
+        self.history[SOURCE] = [{"id":"missed","from":SOURCE,"body":"Request","timestamp":self.ts+1,
+                                 "participant":OTHER}]
+        self.r.sync_sources()
+        self.r.step()
+        self.start()
+        self.r.sync_sources()
+        self.assertFalse(self.r.step())
+        self.assertEqual(len(self.sent),1)
+
+    def test_mounted_secret(self):
+        with patch.dict(os.environ,OPENAI_API_KEY_FILE="/run/test"), patch("builtins.open",mock_open(read_data="fake\n")):
+            self.assertEqual(review.Assistant(app,{}).key,"fake")
 
 
 class Media(unittest.TestCase):

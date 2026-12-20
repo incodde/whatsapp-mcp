@@ -13,3 +13,5 @@ python -m unittest test_bridge test_setup test_release test_review
 Ao mudar o estado do produto, atualize a referência, o que foi verificado e as pendências ainda relevantes. Separe testes locais, integração e publicação.
 
 Revisão opcional baseada em 0bee75100b. Testes locais com dados sintéticos. Piloto isolado validou a leitura de áudio, transcrição e postagem de teste no grupo. Validação de envio externo segue pendente. Nenhuma ativação por padrão.
+
+Serviço contínuo com chave por arquivo, recuperação de histórico recente e fontes de áudio isoladas. Testar reinício e deduplicação no ambiente de destino.
