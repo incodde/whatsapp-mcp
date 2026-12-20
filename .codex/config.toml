@@ -1,0 +1,3 @@
+# Session indicators for trusted Codex CLI projects. Keep user model and access settings.
+[tui]
+status_line = ["model-with-reasoning", "context-remaining", "five-hour-limit", "weekly-limit"]
